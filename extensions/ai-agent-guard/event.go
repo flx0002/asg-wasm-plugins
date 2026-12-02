@@ -4,7 +4,10 @@ import (
 	"ai-agent-guard/config"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"time"
 
+	"github.com/higress-group/proxy-wasm-go-sdk/properties"
 	"github.com/higress-group/proxy-wasm-go-sdk/proxywasm"
 	"github.com/higress-group/wasm-go/pkg/log"
 	"github.com/higress-group/wasm-go/pkg/wrapper"
@@ -17,11 +20,45 @@ const (
 )
 
 // collectSecurityEvents 从 wasm.ai_log 一级 filter state 读取安全插件写入的真实命中
-// 事件：ai-prompt-guard 的 prompt_guard_event 与 ai-pii-guard 的 pii_guard_event。
-// 两级路径 security_events 属于插件私有 VM，跨插件不可见；任何从 HTTP 状态码反推
-// 事件的做法都会把其它插件的 403 误报成提示注入，已移除。
+// 事件：ai-prompt-guard 的 prompt_guard_event 与 ai-pii-guard 的 pii_guard_event；
+// 另按 response_code_details 的插件标记补一条 request-block 拦截事件。
+// 两级路径 security_events 属于插件私有 VM，跨插件不可见；只从 HTTP 状态码反推
+// 事件会把其它插件的 403 误报成提示注入，故不采用。
 func collectSecurityEvents(rs *RequestState) []SecurityEvent {
-	return collectEventsFromAILog()
+	all := collectEventsFromAILog()
+	blocked := collectRequestBlockEvent()
+	if len(blocked) > 0 && rs != nil {
+		rs.Blocked = true
+	}
+	return append(all, blocked...)
+}
+
+// collectRequestBlockEvent 识别官方 request-block 插件的本地拒绝。
+// 判据是 response_code_details 中的插件名+blocked 标记（如
+// via_wasm::higress-system.request-block-1.0.0::request-block.body_blocked），
+// 而非泛泛的 HTTP 403，避免把其它插件的拒绝误报为关键词过滤。
+// request-block 在请求体阶段短路，本插件读不到请求体，故事件不含命中词。
+func collectRequestBlockEvent() []SecurityEvent {
+	details, err := properties.GetResponseCodeDetails()
+	if err != nil || details == "" {
+		return nil
+	}
+	if !strings.Contains(details, "request-block") || !strings.Contains(details, "blocked") {
+		return nil
+	}
+	return []SecurityEvent{{
+		Type:        "keyword_block",
+		Severity:    "high",
+		Source:      "request-block",
+		Score:       90,
+		Detail:      "自定义词库过滤命中，请求被拦截",
+		Direction:   "request",
+		RuleName:    "keyword-filter",
+		RuleGroup:   "request-block",
+		MatchMethod: "contains",
+		Blocked:     true,
+		TimestampMs: time.Now().UnixMilli(),
+	}}
 }
 
 // collectEventsFromAILog 解码 ai_log（marshalStr 产物是去掉外层引号的 JSON 字符串
