@@ -1,0 +1,14 @@
+ARG BUILDER=higress-registry.cn-hangzhou.cr.aliyuncs.com/plugins/wasm-rust-builder:rust1.82-oras1.0.0
+FROM $BUILDER AS builder
+
+ARG PLUGIN_NAME=asg-data-masking
+ARG RUST_TARGET=wasm32-wasip1
+WORKDIR /workspace
+COPY . .
+WORKDIR /workspace/extensions/$PLUGIN_NAME
+RUN rustup target add $RUST_TARGET \
+    && cargo build --target $RUST_TARGET --release --locked \
+    && cp target/$RUST_TARGET/release/*.wasm /main.wasm
+
+FROM scratch AS output
+COPY --from=builder /main.wasm plugin.wasm

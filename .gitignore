@@ -6,3 +6,9 @@
 main.wasm
 plugin.wasm
 build/
+
+# agent-guard 本地编译产物（非 wasm，gitignore 未覆盖）
+extensions/ai-agent-guard/ai-agent-guard
+
+# Rust 构建产物（各 extension 的 target/ 目录）
+target/

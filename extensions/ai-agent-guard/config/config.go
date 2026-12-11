@@ -216,10 +216,11 @@ type ToolRule struct {
 
 // IdentityTrust 行为分析身份信任配置
 type IdentityTrust struct {
-	Mode          string   // gateway | header_hmac | jwt_inline | off
-	InternalCIDRs []string // gateway 模式必须的来源 IP 白名单
-	HmacSecret    string   // header_hmac 模式专用 HMAC 密钥
-	JwksUrl       string   // jwt_inline 模式专用 JWKS 公钥 URL
+	Mode           string   // gateway | header_hmac | jwt_inline | off
+	InternalCIDRs  []string // gateway 模式必须的来源 IP 白名单
+	TrustedProxies []string // XFF 可信代理 CIDR；为空表示不信任任何 XFF 跳，直接用 TCP 对端
+	HmacSecret     string   // header_hmac 模式专用 HMAC 密钥
+	JwksUrl        string   // jwt_inline 模式专用 JWKS 公钥 URL
 }
 
 // ParseConfig 解析插件配置
@@ -265,6 +266,19 @@ func ParseConfig(json gjson.Result, config *AgentGuardConfig) error {
 	return nil
 }
 
+// ParseRuleConfig 解析路由/域名级配置。
+// 先按原有逻辑完整解析 rule 层（保持其他字段行为不变），仅当 rule 层未显式配置
+// identity_trust.trusted_proxies 时继承 global 层的值，使控制台全局配置页对该字段生效。
+func ParseRuleConfig(json gjson.Result, global AgentGuardConfig, config *AgentGuardConfig) error {
+	if err := ParseConfig(json, config); err != nil {
+		return err
+	}
+	if !json.Get("identity_trust.trusted_proxies").Exists() {
+		config.IdentityTrust.TrustedProxies = global.IdentityTrust.TrustedProxies
+	}
+	return nil
+}
+
 func setDefaults(config *AgentGuardConfig) {
 	// Session 限制默认值
 	config.SessionLimits = SessionLimits{
@@ -284,6 +298,7 @@ func setDefaults(config *AgentGuardConfig) {
 			"content_violation_high":   25,
 			"content_violation_medium": 15,
 			"pii_leak":                 20,
+			"data_masking_leak":        20,
 			"content_mask":             10,
 		},
 		BehaviorWeights: map[string]int{
@@ -667,6 +682,15 @@ func parseIdentityTrust(json gjson.Result, config *AgentGuardConfig) {
 	if v := it.Get("internal_cidrs"); v.Exists() {
 		for _, item := range v.Array() {
 			config.IdentityTrust.InternalCIDRs = append(config.IdentityTrust.InternalCIDRs, item.String())
+		}
+	}
+	config.IdentityTrust.TrustedProxies = nil
+	if v := it.Get("trusted_proxies"); v.Exists() {
+		for _, item := range v.Array() {
+			cidr := strings.TrimSpace(item.String())
+			if cidr != "" {
+				config.IdentityTrust.TrustedProxies = append(config.IdentityTrust.TrustedProxies, cidr)
+			}
 		}
 	}
 }

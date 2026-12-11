@@ -71,7 +71,7 @@ func main() {}
 func init() {
 	wrapper.SetCtx(
 		pluginName,
-		wrapper.ParseConfig(config.ParseConfig),
+		wrapper.ParseOverrideConfig(config.ParseConfig, config.ParseRuleConfig),
 		wrapper.ProcessRequestHeaders(onHttpRequestHeaders),
 		wrapper.ProcessRequestBody(onHttpRequestBody),
 		wrapper.ProcessResponseHeaders(onHttpResponseHeaders),
@@ -95,7 +95,7 @@ func onHttpRequestHeaders(ctx wrapper.HttpContext, cfg config.AgentGuardConfig) 
 		rs.Mode = ModeDegraded
 		rs.IdentityTrusted, rs.UserID, rs.UserName, rs.UserDept, rs.UserRole =
 			extractTrustedIdentity(&cfg)
-		extractIdentityFields(rs)
+		extractIdentityFields(rs, &cfg)
 		rs.EventKey = generateEventKey(rs.SessionID)
 		publishAgentGuardMetadata(rs)
 		ctx.SetContext(CtxKeyRequestState, rs)
@@ -112,7 +112,7 @@ func onHttpRequestHeaders(ctx wrapper.HttpContext, cfg config.AgentGuardConfig) 
 			rs.Mode = handleValidationFailure(&cfg, reason)
 			rs.IdentityTrusted, rs.UserID, rs.UserName, rs.UserDept, rs.UserRole =
 				extractTrustedIdentity(&cfg)
-			extractIdentityFields(rs)
+			extractIdentityFields(rs, &cfg)
 			rs.EventKey = generateEventKey(sessionID)
 			publishAgentGuardMetadata(rs)
 			ctx.SetContext(CtxKeyRequestState, rs)
@@ -134,7 +134,7 @@ func onHttpRequestHeaders(ctx wrapper.HttpContext, cfg config.AgentGuardConfig) 
 	rs.IdentityTrusted, rs.UserID, rs.UserName, rs.UserDept, rs.UserRole =
 		extractTrustedIdentity(&cfg)
 	// 智能体拓扑信息（非敏感，直接透传）
-	extractIdentityFields(rs)
+	extractIdentityFields(rs, &cfg)
 	ctx.SetContext(CtxKeyRequestState, rs)
 
 	// 生成 Event Key 并通过 Dynamic Metadata 共享给安全插件

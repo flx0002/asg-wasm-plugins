@@ -4,6 +4,7 @@ import (
 	"ai-agent-guard/config"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -70,7 +71,7 @@ func extractTrustedIdentity(cfg *config.AgentGuardConfig) (trusted bool, uid, na
 // extractIdentityGateway gateway 模式：强制校验来源 IP 命中 InternalCIDRs 白名单
 // 内部标记 Header 仅作辅助佐证，CIDR 不命中即视为未信任
 func extractIdentityGateway(cfg *config.AgentGuardConfig) (trusted bool, uid, name, dept, role string) {
-	clientIP := extractClientIP()
+	clientIP := extractClientIP(cfg)
 	if !isSourceIPInCIDRs(cfg.IdentityTrust.InternalCIDRs, clientIP) {
 		log.Debugf("gateway mode: source ip %s not in internal cidrs, marking untrusted", clientIP)
 		return false, UntrustedUserID, UntrustedUserName, UntrustedUserDept, UntrustedUserRole
@@ -179,7 +180,7 @@ func parseJWTClaims(token string) (*jwtClaims, error) {
 
 // extractIdentityFields 从 Header 提取智能体拓扑信息与行为追踪字段（方案 4.1）
 // 这些字段非敏感，直接透传，不依赖身份信任校验结果
-func extractIdentityFields(rs *RequestState) {
+func extractIdentityFields(rs *RequestState, cfg *config.AgentGuardConfig) {
 	// AgentID 缺省取 SessionID 前 8 字符
 	defaultAgentID := rs.SessionID
 	if len(defaultAgentID) > 8 {
@@ -194,23 +195,92 @@ func extractIdentityFields(rs *RequestState) {
 	rs.ToolCallID = getHeaderOrDefault(HeaderToolCallID, "")
 	rs.RetrievalID = getHeaderOrDefault(HeaderRetrievalID, "")
 	rs.KnowledgeBaseID = getHeaderOrDefault(HeaderKBID, "")
-	rs.SourceIP = extractClientIP()
+	rs.SourceIP = extractClientIP(cfg)
 	rs.UserAgent = truncateString(getHeaderOrDefault("user-agent", ""), 256)
 }
 
-// extractClientIP 提取客户端真实 IP（X-Forwarded-For 首个 → X-Real-IP）
-func extractClientIP() string {
-	if v, err := proxywasm.GetHttpRequestHeader(HeaderXForwardedFor); err == nil && v != "" {
-		// X-Forwarded-For: client, proxy1, proxy2
-		if idx := strings.Index(v, ","); idx > 0 {
-			return strings.TrimSpace(v[:idx])
+// extractClientIP 按可信代理链解析客户端 IP。
+// 对端不在 TrustedProxies（含空列表）时完全忽略 XFF，直接用 TCP 对端 IP，
+// 客户端伪造的 XFF 首跳因此不会被采纳；对端可信时从 XFF 最右向左跳过可信代理跳，
+// 取第一个不可信 IP。带端口的 XFF 条目按不可信 IP 处理（剥端口后采纳）。
+func extractClientIP(cfg *config.AgentGuardConfig) string {
+	peerAddress := ""
+	if bs, err := proxywasm.GetProperty([]string{"source", "address"}); err == nil {
+		peerAddress = string(bs)
+	}
+	xff, _ := proxywasm.GetHttpRequestHeader(HeaderXForwardedFor)
+	xRealIP, _ := proxywasm.GetHttpRequestHeader(HeaderXRealIP)
+	return resolveClientIP(peerAddress, xff, xRealIP, cfg.IdentityTrust.TrustedProxies)
+}
+
+// resolveClientIP 纯解析逻辑，便于单测覆盖伪造/带端口/全可信等场景。
+// 返回值恒为裸 IP（不含端口）；无法读取对端时返回空，由调用方降级为 untrusted。
+// 解析失败不拒绝请求，保持 FAIL_OPEN 语义。
+func resolveClientIP(peerAddress, xff, xRealIP string, trustedProxies []string) string {
+	peerIP, _ := splitIPPort(peerAddress)
+	peerIP = strings.TrimSpace(peerIP)
+	if peerIP == "" {
+		return ""
+	}
+
+	// 对端不可信：完全忽略 XFF 与 X-Real-IP，避免客户端自报 IP 被采纳。
+	if !isSourceIPInCIDRs(trustedProxies, peerIP) {
+		return peerIP
+	}
+
+	// 对端可信：从右向左跳过可信代理跳，取第一个不可信 IP。
+	if xff != "" {
+		hops := strings.Split(xff, ",")
+		for i := len(hops) - 1; i >= 0; i-- {
+			hop := strings.TrimSpace(hops[i])
+			if hop == "" {
+				continue
+			}
+			ip, hasPort := splitIPPort(hop)
+			if ip == "" || net.ParseIP(ip) == nil {
+				continue
+			}
+			// 带端口的条目不可能是可信代理写入的裸 IP，按不可信 IP 处理。
+			if !hasPort && isSourceIPInCIDRs(trustedProxies, ip) {
+				continue
+			}
+			return ip
 		}
-		return strings.TrimSpace(v)
 	}
-	if v, err := proxywasm.GetHttpRequestHeader(HeaderXRealIP); err == nil && v != "" {
-		return strings.TrimSpace(v)
+
+	// XFF 为空或全是可信跳：依次回退 X-Real-IP、TCP 对端。
+	if xRealIP != "" {
+		if ip, _ := splitIPPort(xRealIP); net.ParseIP(ip) != nil {
+			return ip
+		}
 	}
-	return ""
+	return peerIP
+}
+
+// splitIPPort 从 host[:port] 中拆出裸 IP，并报告原值是否带端口。
+// 支持 IPv4:port 与 [IPv6]:port；裸 IPv4 / 裸 IPv6 / 畸形值原样返回（视为不带端口）。
+func splitIPPort(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", false
+	}
+	if strings.HasPrefix(s, "[") {
+		if idx := strings.Index(s, "]"); idx >= 0 {
+			return s[1:idx], idx < len(s)-1
+		}
+		return s, false
+	}
+	// 多个冒号且无方括号：裸 IPv6，不是 host:port。
+	if strings.Count(s, ":") > 1 {
+		return s, false
+	}
+	if idx := strings.LastIndex(s, ":"); idx > 0 {
+		port := s[idx+1:]
+		if port != "" && strings.IndexFunc(port, func(r rune) bool { return r < '0' || r > '9' }) == -1 {
+			return s[:idx], true
+		}
+	}
+	return s, false
 }
 
 // extractTraceID 提取 W3C Trace ID（traceparent 首选，x-trace-id 兜底）

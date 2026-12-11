@@ -12,6 +12,8 @@ COMMIT_ID := $(shell git rev-parse --short HEAD 2>/dev/null)
 IMAGE_TAG = $(if $(strip $(PLUGIN_VERSION)),${PLUGIN_VERSION},${BUILD_TIME}-${COMMIT_ID})
 IMG ?= ${REGISTRY}${PLUGIN_NAME}:${IMAGE_TAG}
 GOPROXY := $(shell go env GOPROXY 2>/dev/null || echo "https://goproxy.cn,direct")
+RUST_BUILDER ?= higress-registry.cn-hangzhou.cr.aliyuncs.com/plugins/wasm-rust-builder:rust1.82-oras1.0.0
+RUST_TARGET ?= wasm32-wasip1
 
 .DEFAULT:
 build:
@@ -70,3 +72,19 @@ local-run:
 	envoy -c extensions/${PLUGIN_NAME}/config.yaml --concurrency 0 --log-level info --component-log-level wasm:debug
 
 local-all: local-build local-run
+
+build-rust:
+	docker run --rm -v $(CURDIR):/workspace -w /workspace/extensions/${PLUGIN_NAME} ${RUST_BUILDER} \
+		bash -c "rustup target add ${RUST_TARGET} >/dev/null 2>&1; cargo build --target ${RUST_TARGET} --release --locked && cp target/${RUST_TARGET}/release/*.wasm plugin.wasm"
+	@echo ""
+	@echo "output wasm file: extensions/${PLUGIN_NAME}/plugin.wasm"
+
+build-rust-image:
+	DOCKER_BUILDKIT=1 docker build --build-arg BUILDER=${RUST_BUILDER} \
+	                            --build-arg PLUGIN_NAME=${PLUGIN_NAME} \
+	                            -t ${IMG} -f Dockerfile.rust .
+	@echo ""
+	@echo "image: ${IMG}"
+
+build-rust-push: build-rust-image
+	docker push ${IMG}

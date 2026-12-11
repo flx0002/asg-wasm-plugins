@@ -17,6 +17,7 @@ import (
 const (
 	PromptGuardEventKey = "prompt_guard_event"
 	PIIGuardEventKey    = "pii_guard_event"
+	DataMaskingEventKey = "asg_data_masking_event"
 )
 
 // collectSecurityEvents 从 wasm.ai_log 一级 filter state 读取安全插件写入的真实命中
@@ -79,7 +80,7 @@ func collectEventsFromAILog() []SecurityEvent {
 		return nil
 	}
 	var all []SecurityEvent
-	for _, key := range []string{PromptGuardEventKey, PIIGuardEventKey} {
+	for _, key := range []string{PromptGuardEventKey, PIIGuardEventKey, DataMaskingEventKey} {
 		all = append(all, decodeEventsFromAttr(attr, key)...)
 	}
 	return all
