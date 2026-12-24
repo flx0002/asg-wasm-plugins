@@ -649,6 +649,12 @@ func eventFor(info hitInfo, direction string, mode string) SecurityEvent {
 		reason += "；检测模式仅告警并放行"
 	}
 	reason = boundedText(reason, maxReasonRunes)
+	reasonCode := "prompt_guard.alerted"
+	if blocked {
+		reasonCode = "prompt_guard.blocked"
+	} else if downgraded {
+		reasonCode = "prompt_guard.low_confidence"
+	}
 	return SecurityEvent{
 		Type:        info.kind,
 		Severity:    severity,
@@ -662,6 +668,7 @@ func eventFor(info hitInfo, direction string, mode string) SecurityEvent {
 		MatchMethod: info.method,
 		MatchedText: matchedText,
 		Reason:      reason,
+		ReasonCode:  reasonCode,
 		DetectMode:  mode,
 		Blocked:     blocked,
 		TimestampMs: time.Now().UnixMilli(),
@@ -815,6 +822,8 @@ type SecurityEvent struct {
 	MatchMethod string `json:"match_method"`
 	MatchedText string `json:"matched_text"`
 	Reason      string `json:"reason"`
+	// 结构化事件码：前端按当前语言渲染，保留 Reason 原文向后兼容存量数据
+	ReasonCode  string `json:"reason_code,omitempty"`
 	DetectMode  string `json:"detect_mode"`
 	Blocked     bool   `json:"blocked"`
 	TimestampMs int64  `json:"timestamp_ms"`

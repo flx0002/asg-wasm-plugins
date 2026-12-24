@@ -88,6 +88,9 @@ type AuditEvent struct {
 	MatchMethod string `json:"match_method"`
 	MatchedText string `json:"matched_text"`
 	Reason      string `json:"reason"`
+	// 结构化事件码：透传给前端按当前语言渲染，兼容历史中文原文
+	DetailCode  string `json:"detail_code,omitempty"`
+	ReasonCode  string `json:"reason_code,omitempty"`
 	DetectMode  string `json:"detect_mode"`
 	Blocked     bool   `json:"blocked"`
 	TimestampMs int64  `json:"timestamp_ms"`
@@ -357,6 +360,8 @@ func buildAuditEntry(cfg *config.AgentGuardConfig, rs *RequestState) AuditLogEnt
 			MatchMethod: truncateRunes(e.MatchMethod, MaxFieldLength),
 			MatchedText: truncateRunes(e.MatchedText, MaxDetailLength),
 			Reason:      truncateRunesAndSanitize(e.Reason, MaxFieldLength),
+			DetailCode:  e.DetailCode,
+			ReasonCode:  e.ReasonCode,
 			DetectMode:  e.DetectMode,
 			Blocked:     e.Blocked,
 			TimestampMs: e.TimestampMs,
