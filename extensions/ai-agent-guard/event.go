@@ -53,6 +53,7 @@ func collectRequestBlockEvent() []SecurityEvent {
 		Source:      "request-block",
 		Score:       90,
 		Detail:      "自定义词库过滤命中，请求被拦截",
+		DetailCode:  "keyword_filter.custom_blocked",
 		Direction:   "request",
 		RuleName:    "keyword-filter",
 		RuleGroup:   "request-block",

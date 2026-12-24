@@ -42,8 +42,9 @@ const (
 
 // 未信任请求的统一身份标识
 const (
-	UntrustedUserID   = "untrusted_anonymous"
-	UntrustedUserName = "匿名用户"
+	UntrustedUserID = "untrusted_anonymous"
+	// 稳定机器码，展示层按语言包翻译；避免数据面写死中文
+	UntrustedUserName = "untrusted_anonymous"
 	UntrustedUserDept = "unknown"
 	UntrustedUserRole = "guest"
 )

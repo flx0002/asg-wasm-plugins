@@ -618,6 +618,7 @@ type SecurityEvent struct {
 	MatchMethod string `json:"match_method"`
 	MatchedText string `json:"matched_text"`
 	Reason      string `json:"reason"`
+	ReasonCode  string `json:"reason_code,omitempty"`
 	DetectMode  string `json:"detect_mode"`
 	Blocked     bool   `json:"blocked"`
 	TimestampMs int64  `json:"timestamp_ms"`
@@ -681,6 +682,7 @@ func emitPIIHit(ctx wrapper.HttpContext, hits []PIIRule, direction, status strin
 		MatchMethod: "regex",
 		MatchedText: redacted,
 		Reason:      boundedText("命中规则["+ruleCategory(top)+"]，匹配方式=regex，命中片段="+redacted+"；处理动作="+status, maxFieldRunes),
+		ReasonCode:  "pii_guard.regex_hit",
 		DetectMode:  boundedText(statusToDetectMode(status), maxFieldRunes),
 		Blocked:     blocked,
 		TimestampMs: time.Now().UnixMilli(),
