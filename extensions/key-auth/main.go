@@ -210,13 +210,9 @@ func parseGlobalConfig(json gjson.Result, global *KeyAuthConfig, log log.Log) er
 	}
 
 	// consumers
+	// 允许缺失或为空：页面删除最后一个消费者、恢复出厂等正常操作会产生该状态。
+	// 此时插件仍应能加载；需要鉴权的路由会因无可用凭证而拒绝请求。
 	consumers := json.Get("consumers")
-	if !consumers.Exists() {
-		return errors.New("consumers is required")
-	}
-	if len(consumers.Array()) == 0 {
-		return errors.New("consumers cannot be empty")
-	}
 
 	for _, item := range consumers.Array() {
 		name := item.Get("name")

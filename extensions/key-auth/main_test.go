@@ -168,8 +168,8 @@ var invalidEmptyKeysConfig = func() json.RawMessage {
 	return data
 }()
 
-// 测试配置：无效配置 - 缺少 consumers
-var invalidNoConsumersConfig = func() json.RawMessage {
+// 测试配置：缺少 consumers（允许加载，无可用凭证）
+var missingConsumersConfig = func() json.RawMessage {
 	data, _ := json.Marshal(map[string]interface{}{
 		"keys":        []string{"x-api-key"},
 		"in_header":   true,
@@ -179,8 +179,8 @@ var invalidNoConsumersConfig = func() json.RawMessage {
 	return data
 }()
 
-// 测试配置：无效配置 - 空的 consumers
-var invalidEmptyConsumersConfig = func() json.RawMessage {
+// 测试配置：空的 consumers（允许加载，无可用凭证）
+var emptyConsumersConfig = func() json.RawMessage {
 	data, _ := json.Marshal(map[string]interface{}{
 		"consumers":   []map[string]interface{}{},
 		"keys":        []string{"x-api-key"},
@@ -470,18 +470,30 @@ func TestParseGlobalConfig(t *testing.T) {
 			require.Equal(t, types.OnPluginStartStatusFailed, status)
 		})
 
-		// 测试无效配置 - 缺少 consumers
-		t.Run("invalid no consumers config", func(t *testing.T) {
-			host, status := test.NewTestHost(invalidNoConsumersConfig)
+		// 测试缺少 consumers - 允许加载，无可用凭证
+		t.Run("missing consumers config", func(t *testing.T) {
+			host, status := test.NewTestHost(missingConsumersConfig)
 			defer host.Reset()
-			require.Equal(t, types.OnPluginStartStatusFailed, status)
+			require.Equal(t, types.OnPluginStartStatusOK, status)
+			config, err := host.GetMatchConfig()
+			require.NoError(t, err)
+			require.NotNil(t, config)
+			keyAuthConfig := config.(*KeyAuthConfig)
+			require.NotNil(t, keyAuthConfig)
+			require.Empty(t, keyAuthConfig.credential2Name)
 		})
 
-		// 测试无效配置 - 空的 consumers
-		t.Run("invalid empty consumers config", func(t *testing.T) {
-			host, status := test.NewTestHost(invalidEmptyConsumersConfig)
+		// 测试空的 consumers - 允许加载，无可用凭证
+		t.Run("empty consumers config", func(t *testing.T) {
+			host, status := test.NewTestHost(emptyConsumersConfig)
 			defer host.Reset()
-			require.Equal(t, types.OnPluginStartStatusFailed, status)
+			require.Equal(t, types.OnPluginStartStatusOK, status)
+			config, err := host.GetMatchConfig()
+			require.NoError(t, err)
+			require.NotNil(t, config)
+			keyAuthConfig := config.(*KeyAuthConfig)
+			require.NotNil(t, keyAuthConfig)
+			require.Empty(t, keyAuthConfig.credential2Name)
 		})
 
 		// 测试无效配置 - 缺少 in_query 和 in_header
