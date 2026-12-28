@@ -14,6 +14,7 @@ IMG ?= ${REGISTRY}${PLUGIN_NAME}:${IMAGE_TAG}
 GOPROXY := $(shell go env GOPROXY 2>/dev/null || echo "https://goproxy.cn,direct")
 RUST_BUILDER ?= higress-registry.cn-hangzhou.cr.aliyuncs.com/plugins/wasm-rust-builder:rust1.82-oras1.0.0
 RUST_TARGET ?= wasm32-wasip1
+WASM_FILE ?= plugin.wasm
 
 .DEFAULT:
 build:
@@ -87,4 +88,12 @@ build-rust-image:
 	@echo "image: ${IMG}"
 
 build-rust-push: build-rust-image
+	docker push ${IMG}
+
+build-wasm-image:
+	DOCKER_BUILDKIT=1 docker build --build-arg WASM_FILE=${WASM_FILE} -t ${IMG} -f Dockerfile.wasm-package .
+	@echo ""
+	@echo "image: ${IMG}"
+
+build-wasm-push: build-wasm-image
 	docker push ${IMG}

@@ -1,0 +1,3 @@
+FROM scratch
+ARG WASM_FILE=plugin.wasm
+COPY ${WASM_FILE} /plugin.wasm
